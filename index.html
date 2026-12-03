@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>جمعيتي</title>
+<style>
+:root{--purple:#6846a5;--light:#f5f2fa;--ink:#29213a}
+*{box-sizing:border-box}
+body{font-family:Arial,sans-serif;background:var(--light);color:var(--ink);margin:0;padding:14px}
+header{background:var(--purple);color:#fff;padding:20px;border-radius:16px;text-align:center}
+header h1{margin:0 0 7px}
+.card{background:#fff;padding:15px;border-radius:14px;margin:13px 0;box-shadow:0 2px 8px #ddd}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.stat{background:#eee7f8;padding:13px;border-radius:12px;text-align:center}
+.stat strong{display:block;font-size:21px;margin-top:7px}
+input,button{font:inherit;padding:11px;border-radius:9px;border:1px solid #ccc}
+input[type=text],input[type=number]{width:100%;margin:6px 0}
+button{background:var(--purple);color:white;border:0;cursor:pointer;margin:4px 2px}
+button.gray{background:#777}
+button.red{background:#b23b52}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:8px 4px;border-bottom:1px solid #eee;text-align:center}
+th{background:#eee7f8}
+td input[type=text]{min-width:105px}
+td input[type=checkbox]{width:22px;height:22px}
+.note{font-size:13px;color:#666;line-height:1.6}
+.payout{border-bottom:1px solid #eee;padding:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>💜 جمعيتي</h1>
+  <div>إدارة الاشتراكات ومواعيد القبض</div>
+</header>
+
+<section class="card stats">
+  <div class="stat">عدد المشتركين<strong id="memberCount">20</strong></div>
+  <div class="stat">اشتراك الأسبوع<strong>25 جنيه</strong></div>
+  <div class="stat">تحصيل هذا الأسبوع<strong id="weeklyTotal">0 جنيه</strong></div>
+  <div class="stat">المتوقع خلال أسبوعين<strong id="twoWeekTotal">0 جنيه</strong></div>
+</section>
+
+<section class="card">
+  <h3>إضافة مشترك</h3>
+  <input id="newName" type="text" placeholder="اكتبي اسم المشترك">
+  <button onclick="addMember()">إضافة الاسم</button>
+  <p class="note">تبدأ الجمعية بـ20 مكانًا للأسماء، ويمكنك إضافة أسماء أخرى عند الحاجة.</p>
+</section>
+
+<section class="card">
+  <h3>متابعة الاشتراكات</h3>
+  <p>الأسبوع الحالي: <strong id="weekNumber">1</strong></p>
+  <button class="gray" onclick="moveWeek(-1)">الأسبوع السابق</button>
+  <button onclick="moveWeek(1)">الأسبوع التالي</button>
+  <p class="note">ضعي علامة عند دفع المشترك لاشتراك الأسبوع (25 جنيهًا).</p>
+  <div style="overflow-x:auto"><div id="memberTable"></div></div>
+</section>
+
+<section class="card">
+  <h3>تسجيل القبض</h3>
+  <input id="receiverName" type="text" placeholder="اسم الشخص الذي قبض">
+  <input id="receiverAmount" type="number" min="1" placeholder="المبلغ المقبوض بالجنيه">
+  <button onclick="addPayout()">تسجيل القبض</button>
+  <div id="payoutList"></div>
+</section>
+
+<section class="card">
+  <h3>النسخ الاحتياطي</h3>
+  <button onclick="downloadBackup()">تنزيل نسخة من البيانات</button>
+  <p class="note">تُحفظ البيانات على نفس المتصفح والجهاز. نزّلي نسخة احتياطية بانتظام، خاصة قبل تغيير الهاتف أو المتصفح.</p>
+</section>
+
+<script>
+const WEEKLY_FEE = 25;
+let members = JSON.parse(localStorage.getItem('gam3ity_members') || 'null');
+if (!Array.isArray(members)) members = Array.from({length:20}, () => ({name:''}));
+let week = Number(localStorage.getItem('gam3ity_week') || 1);
+let payments = JSON.parse(localStorage.getItem('gam3ity_payments') || '{}');
+let payouts = JSON.parse(localStorage.getItem('gam3ity_payouts') || '[]');
+
+function save(){
+  localStorage.setItem('gam3ity_members', JSON.stringify(members));
+  localStorage.setItem('gam3ity_week', String(week));
+  localStorage.setItem('gam3ity_payments', JSON.stringify(payments));
+  localStorage.setItem('gam3ity_payouts', JSON.stringify(payouts));
+}
+function escapeHTML(value){
+  return String(value).replace(/[&<>"']/g, ch => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  })[ch]);
+}
+function render(){
+  document.getElementById('memberCount').textContent = members.length;
+  document.getElementById('weekNumber').textContent = week;
+  const paidThisWeek = members.reduce((sum, m, i) => sum + (payments[week+'-'+i] ? 1 : 0), 0);
+  const paidPreviousWeek = members.reduce((sum, m, i) => sum + (payments[(week-1)+'-'+i] ? 1 : 0), 0);
+  document.getElementById('weeklyTotal').textContent = (paidThisWeek * WEEKLY_FEE) + ' جنيه';
+  document.getElementById('twoWeekTotal').textContent = ((paidThisWeek + paidPreviousWeek) * WEEKLY_FEE) + ' جنيه';
+
+  let rows = '<table><thead><tr><th>رقم</th><th>اسم المشترك</th><th>دفع هذا الأسبوع؟</th></tr></thead><tbody>';
+  members.forEach((m,i) => {
+    rows += `<tr><td>${i+1}</td><td><input type="text" aria-label="اسم المشترك ${i+1}" value="${escapeHTML(m.name)}" onchange="renameMember(${i},this.value)" placeholder="الاسم"></td><td><input type="checkbox" aria-label="تم الدفع" ${payments[week+'-'+i] ? 'checked' : ''} onchange="setPayment(${i},this.checked)"></td></tr>`;
+  });
+  rows += '</tbody></table>';
+  document.getElementById('memberTable').innerHTML = rows;
+
+  document.getElementById('payoutList').innerHTML = payouts.length
+    ? '<h4>سجل القبض</h4>' + payouts.map(p => `<div class="payout">الأسبوع ${p.week}: ${escapeHTML(p.name)} — ${Number(p.amount)} جنيه</div>`).join('')
+    : '<p class="note">لا توجد عمليات قبض مسجلة حتى الآن.</p>';
+}
+function renameMember(i, value){ members[i].name = value.trim(); save(); }
+function setPayment(i, checked){ payments[week+'-'+i] = checked; save(); render(); }
+function addMember(){
+  const field = document.getElementById('newName');
+  const name = field.value.trim();
+  if(!name){ alert('اكتبي اسم المشترك أولاً'); return; }
+  members.push({name});
+  field.value = '';
+  save(); render();
+}
+function moveWeek(delta){
+  if(week + delta < 1) return;
+  week += delta; save(); render();
+}
+function addPayout(){
+  const name = document.getElementById('receiverName').value.trim();
+  const amount = Number(document.getElementById('receiverAmount').value);
+  if(!name || !Number.isFinite(amount) || amount <= 0){
+    alert('اكتبي اسم الشخص والمبلغ الصحيح'); return;
+  }
+  payouts.unshift({name, amount, week});
+  document.getElementById('receiverName').value = '';
+  document.getElementById('receiverAmount').value = '';
+  save(); render();
+}
+function downloadBackup(){
+  const data = {members, week, payments, payouts};
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'gam3ity-backup.json'; a.click();
+  URL.revokeObjectURL(url);
+}
+render();
+</script>
+</body>
+</html>
